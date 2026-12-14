@@ -33,11 +33,9 @@ pub fn probe() -> Option<AgentQuotaReport> {
                     return Some(AgentQuotaReport {
                         kind: AgentKind::Gemini,
                         tier: MembershipTier::Unknown,
-                        status: AgentStatus::Warning("Gemini CLI OAuth 令牌已过期".into()),
-                        source_hint: "本地凭据".into(),
+                        status: AgentStatus::Alert("OAuth 令牌已过期".into()),
                         captured_at: Some(unix_now()),
                         headline: "已过期".into(),
-                        subcaption: "OAuth 令牌已过期".into(),
                         primary_percent: None,
                         metrics: Vec::new(),
                     });
@@ -51,11 +49,9 @@ pub fn probe() -> Option<AgentQuotaReport> {
                                 return Some(AgentQuotaReport {
                                     kind: AgentKind::Gemini,
                                     tier: MembershipTier::Unknown,
-                                    status: AgentStatus::Warning(err.clone()),
-                                    source_hint: "Cloud Code".into(),
+                                    status: AgentStatus::Alert(err),
                                     captured_at: Some(unix_now()),
-                                    headline: "查询失败".into(),
-                                    subcaption: err,
+                                    headline: "异常".into(),
                                     primary_percent: None,
                                     metrics: Vec::new(),
                                 });
@@ -72,29 +68,19 @@ pub fn probe() -> Option<AgentQuotaReport> {
             kind: AgentKind::Gemini,
             tier: MembershipTier::ApiPayAsYouGo,
             status: AgentStatus::Ok,
-            source_hint: "API Key".into(),
             captured_at: Some(unix_now()),
-            headline: "按量计费".into(),
-            subcaption: "已配置 GEMINI_API_KEY".into(),
+            headline: "按量".into(),
             primary_percent: None,
-            metrics: vec![QuotaMetric {
-                label: "计费方式".into(),
-                kind: MetricKind::Info {
-                    value: "按量计费".into(),
-                    detail: "Gemini API Key 模式".into(),
-                },
-            }],
+            metrics: Vec::new(),
         });
     }
 
     Some(AgentQuotaReport {
         kind: AgentKind::Gemini,
         tier: MembershipTier::Unknown,
-        status: AgentStatus::Unavailable("未检测到 Gemini CLI 登录凭据".into()),
-        source_hint: "本地配置".into(),
+        status: AgentStatus::Alert("未登录".into()),
         captured_at: None,
         headline: "未登录".into(),
-        subcaption: "请先运行 gemini 登录".into(),
         primary_percent: None,
         metrics: Vec::new(),
     })
@@ -167,7 +153,6 @@ pub fn parse_gemini_quota(
 
     let mut metrics = Vec::new();
     let mut primary_percent = None;
-    let mut subcaption = String::new();
 
     for bucket in buckets.iter().take(4) {
         let Some(fraction) = bucket.get("remainingFraction").and_then(Value::as_f64) else {
@@ -187,7 +172,6 @@ pub fn parse_gemini_quota(
 
         if primary_percent.is_none() {
             primary_percent = Some(remaining);
-            subcaption = model_id.into();
         }
         metrics.push(QuotaMetric {
             label: model_id.into(),
@@ -211,10 +195,8 @@ pub fn parse_gemini_quota(
         kind: AgentKind::Gemini,
         tier,
         status: AgentStatus::Ok,
-        source_hint: "实时接口".into(),
         captured_at: Some(unix_now()),
         headline,
-        subcaption,
         primary_percent,
         metrics,
     })

@@ -58,18 +58,10 @@ pub fn probe() -> Option<AgentQuotaReport> {
             kind: AgentKind::Codex,
             tier,
             status: AgentStatus::Ok,
-            source_hint: "API Key".into(),
             captured_at: Some(unix_now()),
-            headline: "按量计费".into(),
-            subcaption: "OpenAI API Key 模式".into(),
+            headline: "按量".into(),
             primary_percent: None,
-            metrics: vec![QuotaMetric {
-                label: "计费方式".into(),
-                kind: MetricKind::Info {
-                    value: "按量计费".into(),
-                    detail: "已配置 OPENAI_API_KEY，不使用订阅额度窗口".into(),
-                },
-            }],
+            metrics: Vec::new(),
         });
     }
 
@@ -89,20 +81,18 @@ pub fn probe() -> Option<AgentQuotaReport> {
                             if fallback.tier == MembershipTier::Unknown {
                                 fallback.tier = tier;
                             }
-                            fallback.source_hint = format!("本地快照 · {}", freshness(fallback.captured_at));
-                            fallback.status = AgentStatus::Warning(format!(
-                                "实时接口未成功 ({live_err})，已回退至本地快照"
+                            fallback.status = AgentStatus::Alert(format!(
+                                "本地快照 · {}",
+                                freshness(fallback.captured_at)
                             ));
                             return Some(fallback);
                         }
                         return Some(AgentQuotaReport {
                             kind: AgentKind::Codex,
                             tier,
-                            status: AgentStatus::Warning(live_err.clone()),
-                            source_hint: "wham/usage".into(),
+                            status: AgentStatus::Alert(live_err),
                             captured_at: Some(unix_now()),
-                            headline: "查询失败".into(),
-                            subcaption: live_err,
+                            headline: "异常".into(),
                             primary_percent: None,
                             metrics: Vec::new(),
                         });
@@ -122,11 +112,9 @@ pub fn probe() -> Option<AgentQuotaReport> {
         Err(err) => Some(AgentQuotaReport {
             kind: AgentKind::Codex,
             tier,
-            status: AgentStatus::Unavailable(err.clone()),
-            source_hint: "本地会话".into(),
+            status: AgentStatus::Alert(err),
             captured_at: None,
             headline: "待同步".into(),
-            subcaption: err,
             primary_percent: None,
             metrics: Vec::new(),
         }),
@@ -211,7 +199,6 @@ pub fn parse_wham_usage(
 
     let mut metrics = Vec::new();
     let mut primary_percent = None;
-    let mut subcaption = String::new();
 
     if let Some(rate_limit) = json.get("rate_limit").filter(|v| !v.is_null()) {
         for (key, fallback_title) in [
@@ -236,7 +223,6 @@ pub fn parse_wham_usage(
                 };
                 if primary_percent.is_none() {
                     primary_percent = Some(remaining);
-                    subcaption = label.clone();
                 }
                 metrics.push(QuotaMetric {
                     label,
@@ -318,7 +304,7 @@ pub fn parse_wham_usage(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let status = if limit_reached {
-        AgentStatus::Warning("已达到当前周期额度上限".into())
+        AgentStatus::Alert("已达额度上限".into())
     } else {
         AgentStatus::Ok
     };
@@ -331,10 +317,8 @@ pub fn parse_wham_usage(
         kind: AgentKind::Codex,
         tier,
         status,
-        source_hint: "实时接口".into(),
         captured_at: Some(unix_now()),
         headline,
-        subcaption,
         primary_percent,
         metrics,
     })
@@ -407,7 +391,6 @@ pub fn parse_session_rate_limits_line(line: &str) -> Option<AgentQuotaReport> {
 
     let mut metrics = Vec::new();
     let mut primary_percent = None;
-    let mut subcaption = String::new();
 
     for key in ["primary", "secondary"] {
         let Some(window) = limits.get(key).filter(|v| !v.is_null()) else {
@@ -426,7 +409,6 @@ pub fn parse_session_rate_limits_line(line: &str) -> Option<AgentQuotaReport> {
         let label = window_label_minutes(window_minutes);
         if primary_percent.is_none() {
             primary_percent = Some(remaining);
-            subcaption = label.clone();
         }
         metrics.push(QuotaMetric {
             label,
@@ -464,14 +446,12 @@ pub fn parse_session_rate_limits_line(line: &str) -> Option<AgentQuotaReport> {
         kind: AgentKind::Codex,
         tier,
         status: if reached {
-            AgentStatus::Warning("本地快照显示已达额度限制".into())
+            AgentStatus::Alert("本地快照 · 已达限制".into())
         } else {
-            AgentStatus::Ok
+            AgentStatus::Alert(format!("本地快照 · {}", freshness(Some(captured_at))))
         },
-        source_hint: format!("本地快照 · {}", freshness(Some(captured_at))),
         captured_at: Some(captured_at),
         headline,
-        subcaption,
         primary_percent,
         metrics,
     })
@@ -501,7 +481,6 @@ mod tests {
         let report = parse_wham_usage(&payload, MembershipTier::Unknown).unwrap();
         assert_eq!(report.tier, MembershipTier::Free);
         assert_eq!(report.headline, "42%");
-        assert_eq!(report.subcaption, "30 天额度");
         assert_eq!(report.metrics.len(), 1);
     }
 

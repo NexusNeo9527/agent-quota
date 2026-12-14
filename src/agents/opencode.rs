@@ -22,6 +22,15 @@ fn opencode_paths() -> (Option<PathBuf>, Option<PathBuf>) {
 
 pub fn probe() -> Option<AgentQuotaReport> {
     let (auth_path, cfg_path) = opencode_paths();
+    probe_provider_auth(AgentKind::OpenCode, auth_path, cfg_path, "opencode.json")
+}
+
+pub(crate) fn probe_provider_auth(
+    agent_kind: AgentKind,
+    auth_path: Option<PathBuf>,
+    cfg_path: Option<PathBuf>,
+    _cfg_name: &str,
+) -> Option<AgentQuotaReport> {
     if auth_path.is_none() && cfg_path.is_none() {
         return None;
     }
@@ -58,7 +67,6 @@ pub fn probe() -> Option<AgentQuotaReport> {
 
     let mut metrics = Vec::new();
     let mut headline: Option<String> = None;
-    let mut subcaption = String::new();
     let mut errors = Vec::new();
 
     for (provider, auth_type, key) in &providers {
@@ -68,18 +76,17 @@ pub fn probe() -> Option<AgentQuotaReport> {
                     if let MetricKind::Balance { ref formatted, .. } = metric.kind {
                         if headline.is_none() {
                             headline = Some(formatted.clone());
-                            subcaption = "DeepSeek 余额".into();
                         }
                     }
                     metrics.push(metric);
                 }
                 Err(err) => {
-                    errors.push(format!("DeepSeek: {err}"));
+                    errors.push(format!("DeepSeek {err}"));
                     metrics.push(QuotaMetric {
                         label: "DeepSeek".into(),
                         kind: MetricKind::Info {
-                            value: "查询失败".into(),
-                            detail: err,
+                            value: err,
+                            detail: String::new(),
                         },
                     });
                 }
@@ -89,18 +96,17 @@ pub fn probe() -> Option<AgentQuotaReport> {
                     if let MetricKind::Balance { ref formatted, .. } = metric.kind {
                         if headline.is_none() {
                             headline = Some(formatted.clone());
-                            subcaption = "OpenRouter 余额".into();
                         }
                     }
                     metrics.push(metric);
                 }
                 Err(err) => {
-                    errors.push(format!("OpenRouter: {err}"));
+                    errors.push(format!("OpenRouter {err}"));
                     metrics.push(QuotaMetric {
                         label: "OpenRouter".into(),
                         kind: MetricKind::Info {
-                            value: "查询失败".into(),
-                            detail: err,
+                            value: err,
+                            detail: String::new(),
                         },
                     });
                 }
@@ -110,18 +116,17 @@ pub fn probe() -> Option<AgentQuotaReport> {
                     if let MetricKind::Balance { ref formatted, .. } = metric.kind {
                         if headline.is_none() {
                             headline = Some(formatted.clone());
-                            subcaption = "SiliconFlow 余额".into();
                         }
                     }
                     metrics.push(metric);
                 }
                 Err(err) => {
-                    errors.push(format!("SiliconFlow: {err}"));
+                    errors.push(format!("SiliconFlow {err}"));
                     metrics.push(QuotaMetric {
                         label: "SiliconFlow".into(),
                         kind: MetricKind::Info {
-                            value: "查询失败".into(),
-                            detail: err,
+                            value: err,
+                            detail: String::new(),
                         },
                     });
                 }
@@ -131,33 +136,33 @@ pub fn probe() -> Option<AgentQuotaReport> {
                     if let MetricKind::Balance { ref formatted, .. } = metric.kind {
                         if headline.is_none() {
                             headline = Some(formatted.clone());
-                            subcaption = "Moonshot 余额".into();
                         }
                     }
                     metrics.push(metric);
                 }
                 Err(err) => {
-                    errors.push(format!("Moonshot: {err}"));
+                    let name = provider_display_name(provider);
+                    errors.push(format!("{name} {err}"));
                     metrics.push(QuotaMetric {
-                        label: provider_display_name(provider),
+                        label: name,
                         kind: MetricKind::Info {
-                            value: "查询失败".into(),
-                            detail: err,
+                            value: err,
+                            detail: String::new(),
                         },
                     });
                 }
             },
             _ => {
                 let mode_label = if auth_type.eq_ignore_ascii_case("oauth") {
-                    "OAuth 已连接"
+                    "已连接"
                 } else {
-                    "API 已配置"
+                    "已配置"
                 };
                 metrics.push(QuotaMetric {
                     label: provider_display_name(provider),
                     kind: MetricKind::Info {
                         value: mode_label.into(),
-                        detail: "无公开余额接口 · 按量计费".into(),
+                        detail: String::new(),
                     },
                 });
             }
@@ -171,10 +176,10 @@ pub fn probe() -> Option<AgentQuotaReport> {
             .and_then(Value::as_str)
         {
             metrics.push(QuotaMetric {
-                label: "默认模型".into(),
+                label: "模型".into(),
                 kind: MetricKind::Info {
                     value: model.to_owned(),
-                    detail: "来自 opencode.json".into(),
+                    detail: String::new(),
                 },
             });
         }
@@ -184,31 +189,22 @@ pub fn probe() -> Option<AgentQuotaReport> {
         if providers.is_empty() {
             "已安装".into()
         } else {
-            format!("{} 个服务", providers.len())
+            format!("{} 服务", providers.len())
         }
     });
-    if subcaption.is_empty() {
-        subcaption = if providers.is_empty() {
-            "未配置服务商密钥".into()
-        } else {
-            format!("已配置 {} 个 API 服务商", providers.len())
-        };
-    }
 
     let status = if errors.is_empty() {
         AgentStatus::Ok
     } else {
-        AgentStatus::Warning(errors.join("；"))
+        AgentStatus::Alert(errors.join(" · "))
     };
 
     Some(AgentQuotaReport {
-        kind: AgentKind::OpenCode,
+        kind: agent_kind,
         tier: MembershipTier::ApiPayAsYouGo,
         status,
-        source_hint: "API 余额".into(),
         captured_at: Some(unix_now()),
         headline: final_headline,
-        subcaption,
         primary_percent: None,
         metrics,
     })
@@ -242,7 +238,7 @@ fn query_deepseek_balance(key: &str) -> Result<QuotaMetric, String> {
 pub fn parse_deepseek_balance(json: &Value) -> Result<QuotaMetric, String> {
     let info = json
         .pointer("/balance_infos/0")
-        .ok_or_else(|| "DeepSeek 未返回余额明细".to_string())?;
+        .ok_or_else(|| "未返回余额".to_string())?;
     let currency = info.get("currency").and_then(Value::as_str).unwrap_or("CNY");
     let total = info
         .get("total_balance")
@@ -264,7 +260,7 @@ pub fn parse_deepseek_balance(json: &Value) -> Result<QuotaMetric, String> {
         format_currency_str(currency, granted)
     );
     Ok(QuotaMetric {
-        label: "DeepSeek 余额".into(),
+        label: "DeepSeek".into(),
         kind: MetricKind::Balance { formatted, detail },
     })
 }
@@ -282,14 +278,14 @@ fn query_openrouter_credits(key: &str) -> Result<QuotaMetric, String> {
     let total = json
         .pointer("/data/total_credits")
         .and_then(Value::as_f64)
-        .ok_or_else(|| "未返回 credits".to_string())?;
+        .ok_or_else(|| "未返回余额".to_string())?;
     let usage = json
         .pointer("/data/total_usage")
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
     let remaining = (total - usage).max(0.0);
     Ok(QuotaMetric {
-        label: "OpenRouter 余额".into(),
+        label: "OpenRouter".into(),
         kind: MetricKind::Balance {
             formatted: format!("${remaining:.2}"),
             detail: format!("总额 ${total:.2} · 已用 ${usage:.2}"),
@@ -316,10 +312,10 @@ fn query_siliconflow_balance(key: &str) -> Result<QuotaMetric, String> {
         })
         .ok_or_else(|| "未返回余额".to_string())?;
     Ok(QuotaMetric {
-        label: "SiliconFlow 余额".into(),
+        label: "SiliconFlow".into(),
         kind: MetricKind::Balance {
             formatted: format!("¥{balance}"),
-            detail: "硅基流动账户可用余额".into(),
+            detail: String::new(),
         },
     })
 }
@@ -339,10 +335,10 @@ fn query_moonshot_balance(key: &str) -> Result<QuotaMetric, String> {
         .and_then(Value::as_f64)
         .ok_or_else(|| "未返回余额".to_string())?;
     Ok(QuotaMetric {
-        label: "Moonshot 余额".into(),
+        label: "Moonshot".into(),
         kind: MetricKind::Balance {
             formatted: format!("¥{available:.2}"),
-            detail: "Kimi / Moonshot 可用余额".into(),
+            detail: String::new(),
         },
     })
 }
@@ -363,7 +359,7 @@ mod tests {
             }]
         });
         let metric = parse_deepseek_balance(&json).unwrap();
-        assert_eq!(metric.label, "DeepSeek 余额");
+        assert_eq!(metric.label, "DeepSeek");
         assert_eq!(
             metric.kind,
             MetricKind::Balance {

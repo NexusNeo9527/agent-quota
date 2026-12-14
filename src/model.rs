@@ -5,44 +5,68 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub enum AgentKind {
     Codex,
     Claude,
+    Antigravity,
     OpenCode,
+    Kilo,
     Copilot,
-    Gemini,
+    Omp,
     Cursor,
+    Trae,
+    Gemini,
+    Windsurf,
+    Kiro,
 }
 
 impl AgentKind {
+    #[cfg(test)]
+    pub const ALL: &'static [AgentKind] = &[
+        Self::Codex,
+        Self::Claude,
+        Self::Antigravity,
+        Self::OpenCode,
+        Self::Kilo,
+        Self::Copilot,
+        Self::Omp,
+        Self::Cursor,
+        Self::Trae,
+        Self::Gemini,
+        Self::Windsurf,
+        Self::Kiro,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Codex => "codex",
+            Self::Claude => "claude",
+            Self::Antigravity => "antigravity",
+            Self::OpenCode => "opencode",
+            Self::Kilo => "kilo",
+            Self::Copilot => "copilot",
+            Self::Omp => "omp",
+            Self::Cursor => "cursor",
+            Self::Trae => "trae",
+            Self::Gemini => "gemini",
+            Self::Windsurf => "windsurf",
+            Self::Kiro => "kiro",
+        }
+    }
+
     pub fn display_name(self) -> &'static str {
         match self {
             Self::Codex => "Codex",
             Self::Claude => "Claude Code",
+            Self::Antigravity => "Antigravity",
             Self::OpenCode => "OpenCode",
+            Self::Kilo => "Kilo Code",
             Self::Copilot => "Copilot",
+            Self::Omp => "OMP",
+            Self::Cursor => "Cursor",
+            Self::Trae => "Trae",
             Self::Gemini => "Gemini CLI",
-            Self::Cursor => "Cursor",
+            Self::Windsurf => "Windsurf",
+            Self::Kiro => "Kiro",
         }
     }
-
-    pub fn short_name(self) -> &'static str {
-        match self {
-            Self::Codex => "Codex",
-            Self::Claude => "Claude",
-            Self::OpenCode => "OpenCode",
-            Self::Copilot => "Copilot",
-            Self::Gemini => "Gemini",
-            Self::Cursor => "Cursor",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TierStyle {
-    Neutral,
-    Mint,
-    Sky,
-    Amber,
-    Violet,
-    Muted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +84,8 @@ pub enum MembershipTier {
     Edu,
     Ultra,
     Workspace,
+    Personal,
+    Local,
     ApiPayAsYouGo,
     NoSubscription,
     Unknown,
@@ -81,22 +107,11 @@ impl MembershipTier {
             Self::Edu => "Edu",
             Self::Ultra => "Ultra",
             Self::Workspace => "Workspace",
+            Self::Personal => "个人",
+            Self::Local => "本地",
             Self::ApiPayAsYouGo => "API",
             Self::NoSubscription => "未订阅",
             Self::Unknown => "未知",
-        }
-    }
-
-    pub fn style(self) -> TierStyle {
-        match self {
-            Self::Free => TierStyle::Neutral,
-            Self::Go | Self::Plus | Self::Pro => TierStyle::Mint,
-            Self::ProPlus | Self::Max5x | Self::Max20x | Self::Ultra => TierStyle::Violet,
-            Self::Team | Self::Business | Self::Enterprise | Self::Edu | Self::Workspace => {
-                TierStyle::Sky
-            }
-            Self::ApiPayAsYouGo => TierStyle::Amber,
-            Self::NoSubscription | Self::Unknown => TierStyle::Muted,
         }
     }
 
@@ -151,8 +166,7 @@ pub struct QuotaMetric {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentStatus {
     Ok,
-    Warning(String),
-    Unavailable(String),
+    Alert(String),
 }
 
 #[derive(Clone, Debug)]
@@ -160,12 +174,24 @@ pub struct AgentQuotaReport {
     pub kind: AgentKind,
     pub tier: MembershipTier,
     pub status: AgentStatus,
-    pub source_hint: String,
     pub captured_at: Option<i64>,
     pub headline: String,
-    pub subcaption: String,
     pub primary_percent: Option<f64>,
     pub metrics: Vec<QuotaMetric>,
+}
+
+impl AgentQuotaReport {
+    pub fn has_live_quota(&self) -> bool {
+        self.primary_percent.is_some()
+            || self.metrics.iter().any(|m| {
+                matches!(
+                    m.kind,
+                    MetricKind::Percentage { .. }
+                        | MetricKind::Balance { .. }
+                        | MetricKind::Unlimited { .. }
+                )
+            })
+    }
 }
 
 pub fn unix_now() -> i64 {
@@ -379,5 +405,42 @@ mod tests {
             MembershipTier::NoSubscription
         );
         assert_eq!(MembershipTier::Max20x.badge_text(), "Max 20x");
+    }
+
+    #[test]
+    fn agent_ids_are_unique_and_live_quota_is_detected() {
+        let mut ids: Vec<&str> = AgentKind::ALL.iter().map(|k| k.id()).collect();
+        let total = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), total);
+
+        let local_report = AgentQuotaReport {
+            kind: AgentKind::Cursor,
+            tier: MembershipTier::Local,
+            status: AgentStatus::Ok,
+            captured_at: None,
+            headline: "已检测".into(),
+            primary_percent: None,
+            metrics: Vec::new(),
+        };
+        assert!(!local_report.has_live_quota());
+
+        let balance_report = AgentQuotaReport {
+            kind: AgentKind::OpenCode,
+            tier: MembershipTier::ApiPayAsYouGo,
+            status: AgentStatus::Ok,
+            captured_at: None,
+            headline: "¥0.67".into(),
+            primary_percent: None,
+            metrics: vec![QuotaMetric {
+                label: "DeepSeek".into(),
+                kind: MetricKind::Balance {
+                    formatted: "¥0.67".into(),
+                    detail: String::new(),
+                },
+            }],
+        };
+        assert!(balance_report.has_live_quota());
     }
 }

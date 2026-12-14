@@ -3,6 +3,7 @@
 mod agents;
 mod http;
 mod model;
+mod settings;
 mod ui;
 
 use model::{AgentStatus, MetricKind};
@@ -45,8 +46,7 @@ fn run_probe_cli() {
         .map(|r| {
             let status_text = match &r.status {
                 AgentStatus::Ok => "ok".to_string(),
-                AgentStatus::Warning(msg) => format!("warning: {msg}"),
-                AgentStatus::Unavailable(msg) => format!("unavailable: {msg}"),
+                AgentStatus::Alert(msg) => msg.clone(),
             };
             let metrics: Vec<Value> = r
                 .metrics
@@ -86,10 +86,8 @@ fn run_probe_cli() {
             json!({
                 "agent": r.kind.display_name(),
                 "tier": r.tier.badge_text(),
-                "status": status_text,
-                "source": r.source_hint,
                 "headline": r.headline,
-                "subcaption": r.subcaption,
+                "status": status_text,
                 "metrics": metrics,
             })
         })

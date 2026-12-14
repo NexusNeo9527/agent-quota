@@ -48,19 +48,11 @@ pub fn probe() -> Option<AgentQuotaReport> {
             return Some(AgentQuotaReport {
                 kind: AgentKind::Claude,
                 tier,
-                status: AgentStatus::Warning("OAuth 令牌已过期，请在 Claude Code 重新登录".into()),
-                source_hint: "本地凭据".into(),
+                status: AgentStatus::Alert("OAuth 令牌已过期".into()),
                 captured_at: Some(unix_now()),
                 headline: "已过期".into(),
-                subcaption: "OAuth 令牌已过期".into(),
                 primary_percent: None,
-                metrics: vec![QuotaMetric {
-                    label: "登录状态".into(),
-                    kind: MetricKind::Info {
-                        value: "令牌已过期".into(),
-                        detail: "请运行 claude 重新登录后刷新".into(),
-                    },
-                }],
+                metrics: Vec::new(),
             });
         }
 
@@ -72,19 +64,13 @@ pub fn probe() -> Option<AgentQuotaReport> {
                     return Some(AgentQuotaReport {
                         kind: AgentKind::Claude,
                         tier,
-                        status: AgentStatus::Warning(if is_auth_err {
-                            "OAuth 令牌已失效，请在 Claude Code 重新登录".into()
-                        } else {
-                            err.clone()
-                        }),
-                        source_hint: "OAuth 接口".into(),
-                        captured_at: Some(unix_now()),
-                        headline: if is_auth_err { "已过期".into() } else { "查询失败".into() },
-                        subcaption: if is_auth_err {
-                            "OAuth 令牌已失效".into()
+                        status: AgentStatus::Alert(if is_auth_err {
+                            "OAuth 令牌已过期".into()
                         } else {
                             err
-                        },
+                        }),
+                        captured_at: Some(unix_now()),
+                        headline: if is_auth_err { "已过期".into() } else { "异常".into() },
                         primary_percent: None,
                         metrics: Vec::new(),
                     });
@@ -123,16 +109,14 @@ pub fn probe() -> Option<AgentQuotaReport> {
             kind: AgentKind::Claude,
             tier: MembershipTier::ApiPayAsYouGo,
             status: AgentStatus::Ok,
-            source_hint: base_host.clone(),
             captured_at: Some(unix_now()),
-            headline: "按量计费".into(),
-            subcaption: format!("API 模式 · {base_host}"),
+            headline: "按量".into(),
             primary_percent: None,
             metrics: vec![QuotaMetric {
-                label: "接口端点".into(),
+                label: "端点".into(),
                 kind: MetricKind::Info {
-                    value: "按量计费".into(),
-                    detail: base_host,
+                    value: base_host,
+                    detail: String::new(),
                 },
             }],
         });
@@ -141,11 +125,9 @@ pub fn probe() -> Option<AgentQuotaReport> {
     Some(AgentQuotaReport {
         kind: AgentKind::Claude,
         tier: MembershipTier::Unknown,
-        status: AgentStatus::Unavailable("未检测到有效 Claude 登录凭据".into()),
-        source_hint: "本地配置".into(),
+        status: AgentStatus::Alert("未登录".into()),
         captured_at: None,
         headline: "未登录".into(),
-        subcaption: "未找到可用 OAuth 或 API Key".into(),
         primary_percent: None,
         metrics: Vec::new(),
     })
@@ -199,7 +181,6 @@ fn query_oauth_usage(access_token: &str, tier: MembershipTier) -> Result<AgentQu
 pub fn parse_oauth_usage(json: &Value, tier: MembershipTier) -> Result<AgentQuotaReport, String> {
     let mut metrics = Vec::new();
     let mut primary_percent = None;
-    let mut subcaption = String::new();
 
     let windows = [
         ("five_hour", "5 小时额度"),
@@ -224,7 +205,6 @@ pub fn parse_oauth_usage(json: &Value, tier: MembershipTier) -> Result<AgentQuot
 
         if primary_percent.is_none() {
             primary_percent = Some(remaining);
-            subcaption = label.into();
         }
 
         metrics.push(QuotaMetric {
@@ -274,10 +254,8 @@ pub fn parse_oauth_usage(json: &Value, tier: MembershipTier) -> Result<AgentQuot
         kind: AgentKind::Claude,
         tier,
         status: AgentStatus::Ok,
-        source_hint: "实时接口".into(),
         captured_at: Some(unix_now()),
         headline,
-        subcaption,
         primary_percent,
         metrics,
     })

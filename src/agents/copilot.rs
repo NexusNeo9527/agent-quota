@@ -80,15 +80,13 @@ pub fn probe() -> Option<AgentQuotaReport> {
         return None;
     }
 
-    let Some((token, token_source)) = find_github_token() else {
+    let Some((token, _)) = find_github_token() else {
         return Some(AgentQuotaReport {
             kind: AgentKind::Copilot,
             tier: MembershipTier::Unknown,
-            status: AgentStatus::Unavailable("未找到 GitHub 登录令牌".into()),
-            source_hint: "本地检测".into(),
+            status: AgentStatus::Alert("未找到 GitHub 令牌".into()),
             captured_at: None,
             headline: "未登录".into(),
-            subcaption: "请通过 gh auth login 或 IDE 登录 GitHub".into(),
             primary_percent: None,
             metrics: Vec::new(),
         });
@@ -103,28 +101,22 @@ pub fn probe() -> Option<AgentQuotaReport> {
     ];
 
     match get_json("api.github.com", "/copilot_internal/user", &headers) {
-        Ok((status, json)) if (200..300).contains(&status) => {
-            Some(parse_copilot_user(&json, token_source))
-        }
+        Ok((status, json)) if (200..300).contains(&status) => Some(parse_copilot_user(&json)),
         Ok((status, _)) => Some(AgentQuotaReport {
             kind: AgentKind::Copilot,
             tier: MembershipTier::Unknown,
-            status: AgentStatus::Warning(format!("Copilot 查询失败 (HTTP {status})")),
-            source_hint: token_source.into(),
+            status: AgentStatus::Alert(format!("HTTP {status}")),
             captured_at: Some(unix_now()),
-            headline: "查询失败".into(),
-            subcaption: format!("HTTP {status}"),
+            headline: "异常".into(),
             primary_percent: None,
             metrics: Vec::new(),
         }),
         Err(err) => Some(AgentQuotaReport {
             kind: AgentKind::Copilot,
             tier: MembershipTier::Unknown,
-            status: AgentStatus::Warning(err.clone()),
-            source_hint: token_source.into(),
+            status: AgentStatus::Alert(err),
             captured_at: Some(unix_now()),
-            headline: "网络异常".into(),
-            subcaption: err,
+            headline: "异常".into(),
             primary_percent: None,
             metrics: Vec::new(),
         }),
@@ -153,26 +145,18 @@ pub fn classify_copilot_tier(json: &Value) -> MembershipTier {
     MembershipTier::from_plan_str(plan)
 }
 
-pub fn parse_copilot_user(json: &Value, source_hint: &str) -> AgentQuotaReport {
+pub fn parse_copilot_user(json: &Value) -> AgentQuotaReport {
     let tier = classify_copilot_tier(json);
 
     if tier == MembershipTier::NoSubscription {
         return AgentQuotaReport {
             kind: AgentKind::Copilot,
             tier,
-            status: AgentStatus::Warning("GitHub 已登录，但当前账号未开通 Copilot 订阅".into()),
-            source_hint: source_hint.into(),
+            status: AgentStatus::Ok,
             captured_at: Some(unix_now()),
             headline: "未订阅".into(),
-            subcaption: "GitHub 已登录 · 无 Copilot 权限".into(),
             primary_percent: None,
-            metrics: vec![QuotaMetric {
-                label: "订阅状态".into(),
-                kind: MetricKind::Info {
-                    value: "未开通".into(),
-                    detail: "当前 GitHub 账号未启用 Copilot 计划".into(),
-                },
-            }],
+            metrics: Vec::new(),
         };
     }
 
@@ -193,7 +177,6 @@ pub fn parse_copilot_user(json: &Value, source_hint: &str) -> AgentQuotaReport {
 
     let mut metrics = Vec::new();
     let mut primary_percent = None;
-    let mut subcaption = String::new();
 
     if let Some(snapshots) = json.get("quota_snapshots").filter(|v| !v.is_null()) {
         for (key, label) in [
@@ -236,7 +219,6 @@ pub fn parse_copilot_user(json: &Value, source_hint: &str) -> AgentQuotaReport {
                 let used_pct = (100.0 - rem_pct).clamp(0.0, 100.0);
                 if primary_percent.is_none() {
                     primary_percent = Some(rem_pct);
-                    subcaption = label.into();
                 }
                 let count_detail = match (
                     snap.get("remaining").and_then(Value::as_i64),
@@ -270,18 +252,12 @@ pub fn parse_copilot_user(json: &Value, source_hint: &str) -> AgentQuotaReport {
             }
         });
 
-    if subcaption.is_empty() {
-        subcaption = format!("{} 会员", tier.badge_text());
-    }
-
     AgentQuotaReport {
         kind: AgentKind::Copilot,
         tier,
         status: AgentStatus::Ok,
-        source_hint: source_hint.into(),
         captured_at: Some(unix_now()),
         headline,
-        subcaption,
         primary_percent,
         metrics,
     }
@@ -298,7 +274,7 @@ mod tests {
             "access_type_sku": "no_access",
             "quota_reset_date": ""
         });
-        let report = parse_copilot_user(&json, "GitHub CLI");
+        let report = parse_copilot_user(&json);
         assert_eq!(report.tier, MembershipTier::NoSubscription);
         assert_eq!(report.headline, "未订阅");
     }
@@ -321,7 +297,7 @@ mod tests {
             }
         });
 
-        let report = parse_copilot_user(&json, "GitHub CLI");
+        let report = parse_copilot_user(&json);
         assert_eq!(report.tier, MembershipTier::Pro);
         assert_eq!(report.headline, "80%");
         assert_eq!(report.metrics.len(), 3);
