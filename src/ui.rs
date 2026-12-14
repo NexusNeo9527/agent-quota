@@ -143,6 +143,7 @@ slint::slint! {
 
     export component AgentQuotaApp inherits Window {
         title: "Agent 额度";
+        icon: @image-url("../assets/app-icon-preview.png");
         no-frame: true;
         always-on-top: true;
         resize-border-width: 8px;
