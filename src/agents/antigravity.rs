@@ -89,7 +89,7 @@ fn build_report(meta: &AntigravityMeta) -> AgentQuotaReport {
     let tier = if meta.is_gcp_tos {
         MembershipTier::Workspace
     } else if meta.signed_in {
-        MembershipTier::Personal
+        MembershipTier::Google
     } else {
         MembershipTier::Local
     };
@@ -114,7 +114,7 @@ fn build_report(meta: &AntigravityMeta) -> AgentQuotaReport {
     let account_value = if meta.is_gcp_tos {
         "GCP Workspace"
     } else if meta.signed_in {
-        "Google 个人"
+        "Google 已登录"
     } else if meta.onboarding_completed {
         "未登录"
     } else {
@@ -154,7 +154,7 @@ mod tests {
         assert!(meta.onboarding_completed);
 
         let report = build_report(&meta);
-        assert_eq!(report.tier, MembershipTier::Personal);
+        assert_eq!(report.tier, MembershipTier::Google);
         assert_eq!(report.headline, "已登录");
         assert!(!format!("{:?}", report.metrics).contains("user@example.com"));
     }

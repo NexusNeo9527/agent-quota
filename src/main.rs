@@ -4,6 +4,7 @@ mod agents;
 mod http;
 mod model;
 mod settings;
+mod sqlite_read;
 mod ui;
 
 use model::{AgentStatus, MetricKind};

@@ -1,5 +1,5 @@
 #define AppName "Agent 额度"
-#define AppVersion "3.1.0"
+#define AppVersion "3.1.1"
 #define AppExeName "agent-quota.exe"
 
 [Setup]

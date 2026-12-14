@@ -7,7 +7,6 @@ use std::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppSettings {
     pub disabled_agents: Vec<String>,
-    pub only_live_quota: bool,
     pub refresh_interval_secs: u64,
     pub pinned: bool,
 }
@@ -16,7 +15,6 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             disabled_agents: Vec::new(),
-            only_live_quota: false,
             refresh_interval_secs: 30,
             pinned: true,
         }
@@ -68,10 +66,6 @@ impl AppSettings {
             }
         }
 
-        if let Some(only_live) = value.get("only_live_quota").and_then(Value::as_bool) {
-            settings.only_live_quota = only_live;
-        }
-
         if let Some(interval) = value.get("refresh_interval_secs").and_then(Value::as_u64) {
             settings.set_refresh_interval(interval);
         }
@@ -87,7 +81,6 @@ impl AppSettings {
         json!({
             "version": 1,
             "disabled_agents": self.disabled_agents,
-            "only_live_quota": self.only_live_quota,
             "refresh_interval_secs": self.refresh_interval_secs,
             "pinned": self.pinned,
         })
@@ -118,7 +111,6 @@ impl AppSettings {
 
     pub fn enable_all(&mut self) {
         self.disabled_agents.clear();
-        self.only_live_quota = false;
     }
 
     pub fn set_refresh_interval(&mut self, secs: u64) {
@@ -137,7 +129,6 @@ mod tests {
     fn defaults_and_interval_normalization() {
         let mut s = AppSettings::default();
         assert!(s.is_agent_enabled("codex"));
-        assert!(!s.only_live_quota);
         assert_eq!(s.refresh_interval_secs, 30);
         assert!(s.pinned);
 
@@ -154,7 +145,6 @@ mod tests {
         let mut s = AppSettings::default();
         s.toggle_agent("Cursor");
         s.toggle_agent("trae");
-        s.only_live_quota = true;
         s.set_refresh_interval(60);
         s.pinned = false;
 
@@ -169,6 +159,10 @@ mod tests {
         let mut restored = decoded;
         restored.enable_all();
         assert!(restored.is_agent_enabled("cursor"));
-        assert!(!restored.only_live_quota);
+
+        // Legacy settings with only_live_quota field still load cleanly.
+        let legacy = AppSettings::from_json_str(r#"{"only_live_quota":true,"disabled_agents":["trae"]}"#);
+        assert!(!legacy.is_agent_enabled("trae"));
+        assert!(legacy.is_agent_enabled("codex"));
     }
 }

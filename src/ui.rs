@@ -160,7 +160,6 @@ slint::slint! {
         in-out property <bool> filter-active: false;
         in-out property <int> total-count: 0;
         in-out property <int> visible-count: 0;
-        in-out property <bool> only-live-quota: false;
         in-out property <int> refresh-interval: 30;
 
         in-out property <[VisibleAgentRow]> visible-rows;
@@ -177,7 +176,7 @@ slint::slint! {
         callback open-detail(string);
         callback go-back();
         callback toggle-settings();
-        callback set-only-live(bool);
+        callback select-live-only();
         callback set-refresh-interval(int);
         callback toggle-agent(string);
         callback enable-all-agents();
@@ -564,39 +563,7 @@ slint::slint! {
                 VerticalLayout {
                     width: root.width - 8px;
 
-                    // Row 1: Live quota filter toggle
-                    Rectangle {
-                        height: 40px;
-                        background: live-tap.has-hover ? #181b1fff : transparent;
-                        live-tap := TouchArea {
-                            clicked => { root.set-only-live(!root.only-live-quota); }
-                        }
-                        HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            Text {
-                                text: "仅实时额度";
-                                color: #eef1f4ff;
-                                font-size: 12.5px;
-                                font-weight: 500;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                            }
-                            ToggleSwitch {
-                                y: 11px;
-                                checked: root.only-live-quota;
-                            }
-                        }
-                        Rectangle {
-                            x: 16px;
-                            y: parent.height - 1px;
-                            width: parent.width - 32px;
-                            height: 1px;
-                            background: #1d2127ff;
-                        }
-                    }
-
-                    // Row 2: Refresh interval selector
+                    // Refresh interval selector
                     Rectangle {
                         height: 40px;
                         HorizontalLayout {
@@ -694,21 +661,57 @@ slint::slint! {
                         }
                     }
 
-                    if root.filter-active : Rectangle {
+                    if root.settings-agents.length > 0 : Rectangle {
                         height: 36px;
-                        background: show-all-tap.has-hover ? #181b1fff : transparent;
-                        Text {
+                        Rectangle {
+                            x: 0;
+                            y: 0;
                             width: parent.width;
-                            height: parent.height;
-                            text: "全部显示";
-                            color: #4cd492ff;
-                            font-size: 11.5px;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                            height: 1px;
+                            background: #1d2127ff;
                         }
-                        show-all-tap := TouchArea {
-                            clicked => { root.enable-all-agents(); }
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 12px;
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 5px;
+                                background: live-only-tap.has-hover ? #181b1fff : transparent;
+                                Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "仅选有额度";
+                                    color: #88929dff;
+                                    font-size: 11.5px;
+                                    font-weight: 500;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                live-only-tap := TouchArea {
+                                    clicked => { root.select-live-only(); }
+                                }
+                            }
+
+                            if root.filter-active : Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 5px;
+                                background: show-all-tap.has-hover ? #181b1fff : transparent;
+                                Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "全部显示";
+                                    color: #4cd492ff;
+                                    font-size: 11.5px;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                show-all-tap := TouchArea {
+                                    clicked => { root.enable-all-agents(); }
+                                }
+                            }
                         }
                     }
                 }
@@ -756,13 +759,7 @@ impl UiState {
     }
 
     fn is_report_visible(&self, report: &AgentQuotaReport) -> bool {
-        if !self.settings.is_agent_enabled(report.kind.id()) {
-            return false;
-        }
-        if self.settings.only_live_quota && !report.has_live_quota() {
-            return false;
-        }
-        true
+        self.settings.is_agent_enabled(report.kind.id())
     }
 
     fn visible_reports(&self) -> Vec<&AgentQuotaReport> {
@@ -778,11 +775,9 @@ impl UiState {
     }
 
     fn has_active_filter(&self) -> bool {
-        self.settings.only_live_quota
-            || self
-                .reports
-                .iter()
-                .any(|r| !self.settings.is_agent_enabled(r.kind.id()))
+        self.reports
+            .iter()
+            .any(|r| !self.settings.is_agent_enabled(r.kind.id()))
     }
 
     fn start_refresh(&mut self) {
@@ -879,8 +874,8 @@ fn compute_window_height(state: &UiState) -> i32 {
         }
         ViewMode::Settings => {
             let count = state.reports.len() as i32;
-            let reset_row = if state.has_active_filter() { 36 } else { 0 };
-            42 + 80 + count * 40 + reset_row
+            let action_row = if count > 0 { 36 } else { 0 };
+            42 + 40 + count * 40 + action_row
         }
     };
 
@@ -923,7 +918,6 @@ fn apply_state(
     ui.set_filter_active(state.has_active_filter());
     ui.set_total_count(total_count as i32);
     ui.set_visible_count(visible_count as i32);
-    ui.set_only_live_quota(state.settings.only_live_quota);
     ui.set_refresh_interval(state.settings.refresh_interval_secs as i32);
 
     let visible_rows: Vec<VisibleAgentRow> = visible
@@ -1130,9 +1124,16 @@ pub fn run() {
         let st = state.clone();
         let vm = view_mode_cell.clone();
         let weak = ui.as_weak();
-        ui.on_set_only_live(move |only_live| {
+        ui.on_select_live_only(move || {
             let mut st = st.borrow_mut();
-            st.settings.only_live_quota = only_live;
+            let live_flags: Vec<(String, bool)> = st
+                .reports
+                .iter()
+                .map(|r| (r.kind.id().to_owned(), r.has_live_quota()))
+                .collect();
+            for (id, live) in live_flags {
+                st.settings.set_agent_enabled(&id, live);
+            }
             st.settings.save();
             if let Some(ui) = weak.upgrade() {
                 apply_state(&ui, &st, &vm, true);
