@@ -1,18 +1,18 @@
-#define AppName "Codex 额度"
-#define AppVersion "2.0.4"
-#define AppExeName "Codex Quota Native 2.0.4.exe"
+#define AppName "Agent 额度"
+#define AppVersion "3.0.0"
+#define AppExeName "agent-quota.exe"
 
 [Setup]
 AppId={{B7FCD3A6-7D36-4CA1-BF1F-9DF7B790E9FC}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=Codex 额度
-DefaultDirName={localappdata}\Programs\CodexQuota
+AppPublisher=Agent Quota
+DefaultDirName={localappdata}\Programs\AgentQuota
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-OutputDir=..\..\installer
-OutputBaseFilename=CodexQuotaSetup-{#AppVersion}
+OutputDir=..\installer
+OutputBaseFilename=AgentQuotaSetup-{#AppVersion}
 SetupIconFile=..\assets\app-icon.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 Compression=lzma2
@@ -20,9 +20,7 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Files]
-Source: "..\..\release-native\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\release-native\chrome-extension\*"; DestDir: "{app}\chrome-extension"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "INSTALLATION.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#AppExeName}"

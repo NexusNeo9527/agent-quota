@@ -1,9 +1,0 @@
-Codex 额度安装完成后：
-
-1. 双击桌面上的“Codex 额度”启动悬浮窗。
-2. 若需要 Tibo 动态，在 Chrome 打开 chrome://extensions。
-3. 开启右上角的“开发者模式”，点击“加载已解压的扩展程序”。
-4. 选择安装目录中的 chrome-extension 文件夹。
-5. 登录 X 并打开 https://x.com/thsottiaux。
-
-扩展仅在 Tibo 的 X 页面读取公开帖子，并将数据发送给本机悬浮窗。
